@@ -5398,7 +5398,7 @@ def check_verification_eligibility_api():
         'errors': errors_dict,
         'error_list': error_messages,
         'version': verification.submission_version or 0,
-        'submitted_at': verification.submitted_at.strftime('%d/%m/%Y %H:%M') if verification.submitted_at else None
+        'submitted_at': (vn_time_filter(verification.submitted_at, '%d/%m/%Y %H:%M') if verification.submitted_at else None)
     })
 
 
@@ -6243,7 +6243,7 @@ def _format_event_payload(
             events_log.append({
                 'event_type': ev_item.event_type,
                 'note': ev_item.note or '',
-                'time': ev_item.created_at.strftime('%H:%M %d/%m/%Y') if ev_item.created_at else ''
+                'time': vn_time_filter(ev_item.created_at)
             })
 
     # 10. URLs điều hướng an toàn
@@ -8334,7 +8334,7 @@ def get_direct_messages(other_user_id):
     return jsonify([{
         'id': m.id, 'sender_id': m.sender_id, 'sender_name': m.sender.name if m.sender else '',
         'content': m.content, 'image_url': getattr(m, 'image_url', None),
-        'time': m.created_at.strftime('%H:%M %d/%m') if m.created_at else ''
+        'time': vn_time_filter(m.created_at, '%H:%M %d/%m')
     } for m in msgs])
 
 @app.route('/api/direct-messages/<int:other_user_id>', methods=['POST'])
@@ -8600,7 +8600,7 @@ def api_conversations():
     items = []
 
     def fmt(dt):
-        return dt.strftime('%H:%M %d/%m') if dt else ''
+        return vn_time_filter(dt, '%H:%M %d/%m')
 
     # ── 1. Tin nhắn riêng ──
     dms = (DirectMessage.query.filter(db.or_(DirectMessage.sender_id == me, DirectMessage.receiver_id == me))
@@ -10358,14 +10358,14 @@ def api_contract_receipt_detail(contract_id):
         review_data = {
             'rating': contract.client_review.rating,
             'comment': contract.client_review.comment or '',
-            'created_at': contract.client_review.created_at.strftime('%d/%m/%Y %H:%M') if contract.client_review.created_at else ''
+            'created_at': (vn_time_filter(contract.client_review.created_at, '%d/%m/%Y %H:%M') if contract.client_review.created_at else '')
         }
 
     deliverables_data = [
         {
             'id': d.id,
             'filename': d.filename,
-            'created_at': d.created_at.strftime('%d/%m/%Y %H:%M') if d.created_at else ''
+            'created_at': (vn_time_filter(d.created_at, '%d/%m/%Y %H:%M') if d.created_at else '')
         } for d in contract.deliverables
     ]
 
@@ -10423,8 +10423,8 @@ def api_proposal_detail(proposal_id):
             'withdrawn_reason': proposal.withdrawn_reason,
             'effective_status': proposal.effective_status,
             'status_info': proposal.status_info,
-            'created_at': proposal.created_at.strftime('%d/%m/%Y %H:%M') if proposal.created_at else '',
-            'updated_at': proposal.updated_at.strftime('%d/%m/%Y %H:%M') if proposal.updated_at else '',
+            'created_at': (vn_time_filter(proposal.created_at, '%d/%m/%Y %H:%M') if proposal.created_at else ''),
+            'updated_at': (vn_time_filter(proposal.updated_at, '%d/%m/%Y %H:%M') if proposal.updated_at else ''),
             'timeline': [{
                 'title': ev['title'],
                 'desc': ev['desc'],
@@ -11673,7 +11673,7 @@ def get_messages(contract_id):
 
     return jsonify([{'id': m.id, 'sender_id': m.sender_id, 'sender_name': m.sender.name if m.sender else '',
                      'content': m.content, 'image_url': getattr(m, 'image_url', None),
-                     'time': m.created_at.strftime('%H:%M %d/%m') if m.created_at else ''} for m in msgs])
+                     'time': vn_time_filter(m.created_at, '%H:%M %d/%m')} for m in msgs])
 
 @app.route('/api/jobs/<int:job_id>/report', methods=['POST'])
 @login_required
@@ -14009,7 +14009,7 @@ def admin_admin_activity(admin_id):
             'action': l.action,
             'description': l.description or '',
             'ip_address': l.ip_address or '—',
-            'created_at': l.created_at.strftime('%d/%m/%Y %H:%M:%S') if l.created_at else ''
+            'created_at': (vn_time_filter(l.created_at, '%d/%m/%Y %H:%M:%S') if l.created_at else '')
         } for l in logs]
     })
 
@@ -14424,7 +14424,7 @@ def build_client_dashboard(user):
     notifs = Notification.query.filter_by(user_id=uid).order_by(Notification.created_at.desc()).limit(8).all()
     activities = [{
         'title': n.title, 'message': n.message, 'type': n.type, 'is_read': bool(n.is_read),
-        'created_at': n.created_at.strftime('%d/%m/%Y %H:%M') if n.created_at else '',
+        'created_at': (vn_time_filter(n.created_at, '%d/%m/%Y %H:%M') if n.created_at else ''),
         'url': n.url or url_for('notifications_page'),
     } for n in notifs]
 
