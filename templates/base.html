@@ -1195,13 +1195,79 @@
                         }
                     });
                 }
+                // ── Thông báo tin nhắn mới: toast + âm báo + thông báo trình duyệt ──
+                const MSG_KEY = 'vt_msg_unread';
+                function ssGet() { try { return sessionStorage.getItem(MSG_KEY); } catch (e) { return null; } }
+                function ssSet(v) { try { sessionStorage.setItem(MSG_KEY, String(v)); } catch (e) { } }
+                function beep() {
+                    try {
+                        const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+                        const ctx = new C(), o = ctx.createOscillator(), g = ctx.createGain();
+                        o.type = 'sine'; o.frequency.setValueAtTime(880, ctx.currentTime);
+                        o.frequency.setValueAtTime(1320, ctx.currentTime + 0.12);
+                        g.gain.setValueAtTime(0.0001, ctx.currentTime);
+                        g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.02);
+                        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+                        o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.36);
+                    } catch (e) { }
+                }
+                function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+                function showMsgToast(c) {
+                    const old = document.getElementById('vt-msg-toast'); if (old) old.remove();
+                    const isEn = document.documentElement.lang === 'en';
+                    const preview = String(c.last_message || '').replace(/^📎\s*/, '📎 ').slice(0, 90);
+                    const a = document.createElement('a');
+                    a.id = 'vt-msg-toast'; a.href = c.url || '/messages';
+                    a.setAttribute('role', 'status');
+                    a.className = 'fixed z-[9999] right-4 bottom-4 left-4 sm:left-auto sm:w-80 flex items-start gap-3 bg-white border border-slate-200 shadow-xl rounded-2xl p-3.5 no-underline transition duration-300 opacity-0 translate-y-2';
+                    a.innerHTML = '<span class="w-10 h-10 rounded-xl bg-slate-900 text-white font-extrabold flex items-center justify-center shrink-0">' + esc(c.other_initial || '?') + '</span>'
+                        + '<span class="min-w-0 flex-1"><span class="block text-[11px] font-bold uppercase tracking-wider text-slate-400">' + (isEn ? 'New message' : 'Tin nhắn mới') + '</span>'
+                        + '<span class="block text-sm font-bold text-slate-900 truncate">' + esc(c.other_name) + (c.project ? ' · ' + esc(c.project) : '') + '</span>'
+                        + '<span class="block text-xs text-slate-600 truncate">' + esc(preview) + '</span></span>'
+                        + '<button type="button" aria-label="Đóng" class="text-slate-400 hover:text-slate-700 text-lg leading-none px-1">×</button>';
+                    a.querySelector('button').addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); a.remove(); });
+                    document.body.appendChild(a);
+                    requestAnimationFrame(function () { a.classList.remove('opacity-0', 'translate-y-2'); });
+                    setTimeout(function () { if (a.isConnected) { a.classList.add('opacity-0'); setTimeout(function () { a.remove(); }, 300); } }, 7000);
+                }
+                function browserNotify(c) {
+                    if (!('Notification' in window) || Notification.permission !== 'granted' || document.visibilityState === 'visible') return;
+                    try {
+                        const n = new Notification((document.documentElement.lang === 'en' ? 'New message from ' : 'Tin nhắn mới từ ') + (c.other_name || ''), {
+                            body: String(c.last_message || '').slice(0, 120), tag: 'vt-msg-' + (c.key || ''), icon: '/static/img/favicon.svg'
+                        });
+                        n.onclick = function () { window.focus(); location.href = c.url || '/messages'; n.close(); };
+                    } catch (e) { }
+                }
+                function onMsgCount(count) {
+                    const prev = ssGet(); ssSet(count);
+                    if (prev === null || count <= +prev) return;           // lần tải đầu hoặc không tăng: không báo
+                    fetch('/api/messages/conversations', { credentials: 'same-origin' })
+                        .then(function (r) { return r.ok ? r.json() : []; })
+                        .then(function (list) {
+                            const c = (list || []).find(function (x) { return x.unread_count > 0; });
+                            if (!c) return;
+                            // Đang mở đúng cuộc trò chuyện hoặc trang Tin nhắn thì không cần toast
+                            const p = location.pathname;
+                            if (p === '/messages' || (c.url && p === new URL(c.url, location.origin).pathname)) return;
+                            showMsgToast(c); beep(); browserNotify(c);
+                        }).catch(function () { });
+                }
+                // Xin quyền thông báo trình duyệt ở lần bấm đầu tiên (không bật hộp thoại tự động khi vừa tải trang)
+                if ('Notification' in window && Notification.permission === 'default') {
+                    document.addEventListener('click', function ask() {
+                        document.removeEventListener('click', ask, true);
+                        try { Notification.requestPermission(); } catch (e) { }
+                    }, true);
+                }
+
                 function refresh(force) {
                     const now = Date.now();
                     if (!force && now - lastAt < 15000) return;
                     lastAt = now;
                     fetch('/api/messages/unread-count', { credentials: 'same-origin' })
                         .then(function (r) { return r.ok ? r.json() : null; })
-                        .then(function (d) { if (d) setBadges(['msg-badge', 'nav-common-msg-badge'], d.count); })
+                        .then(function (d) { if (d) { setBadges(['msg-badge', 'nav-common-msg-badge'], d.count); onMsgCount(d.count); } })
                         .catch(function () { });
                     fetch('/api/notifications/unread-count', { credentials: 'same-origin' })
                         .then(function (r) { return r.ok ? r.json() : null; })
@@ -1213,7 +1279,9 @@
                 document.addEventListener('visibilitychange', function () {
                     if (document.visibilityState === 'visible') refresh(false);
                 });
-                setInterval(function () { if (document.visibilityState === 'visible') refresh(false); }, 60000);
+                setInterval(function () { if (document.visibilityState === 'visible') refresh(false); }, 20000);
+                // Khi tab ẩn vẫn kiểm tra tin nhắn thưa hơn để bật thông báo trình duyệt
+                setInterval(function () { if (document.visibilityState !== 'visible') refresh(true); }, 45000);
             })();
         }
 
