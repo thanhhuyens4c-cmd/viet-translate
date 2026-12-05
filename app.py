@@ -7899,7 +7899,7 @@ def _translator_card(p, favorite_ids=frozenset()):
         'daily_rate': getattr(p, 'daily_rate', None),
         'is_favorite': p.user_id in favorite_ids,
         'profile_url': f'/translator/{p.id}',
-        'chat_url': f'/chat/direct/{p.user_id}',
+        'chat_url': f'/chat/{p.user_id}',
     }
 
 
@@ -8392,10 +8392,10 @@ def _validate_chat_payload(content, image_url, me):
     if len(content) > CHAT_TEXT_MAX:
         return False, f'Tin nhắn quá dài (tối đa {CHAT_TEXT_MAX} ký tự).'
     if image_url:
-        m = _CHAT_IMG_URL.match(image_url)
+        m = _CHAT_IMG_URL.match(image_url) or _CHAT_FILE_URL.match(image_url)
         if m:
             if int(m.group(1)) != me:
-                return False, 'Ảnh không hợp lệ.'
+                return False, 'Tệp không hợp lệ.'
         elif _CHAT_IMG_LEGACY.match(image_url):
             pass
         elif _CHAT_IMG_DATA.match(image_url) and len(image_url) <= int(CHAT_IMAGE_MAX_BYTES * 1.4):
@@ -8435,6 +8435,65 @@ def upload_chat_image():
     with open(os.path.join(CHAT_IMAGE_FOLDER, name), 'wb') as f:
         f.write(data)
     return jsonify({'status': 'ok', 'image_url': f'/chat-image/{name}'})
+
+
+CHAT_FILE_EXTENSIONS = {'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'zip'}
+CHAT_FILE_MAX_BYTES = 10 * 1024 * 1024
+_CHAT_FILE_URL = re.compile(r'^/chat-file/(\d+)_[0-9a-f]{32}\.(pdf|docx?|xlsx?|pptx?|txt|zip)$')
+_FILE_MAGIC = {'pdf': (b'%PDF',), 'docx': (b'PK',), 'xlsx': (b'PK',), 'pptx': (b'PK',), 'zip': (b'PK',),
+               'doc': (b'\xd0\xcf\x11\xe0',), 'xls': (b'\xd0\xcf\x11\xe0',), 'ppt': (b'\xd0\xcf\x11\xe0',)}
+
+
+@app.route('/api/chat/upload-file', methods=['POST'])
+@login_required
+def upload_chat_file():
+    """Tải tài liệu cho chat (PDF, Word, Excel, PowerPoint, TXT, ZIP; tối đa 10MB). Lưu riêng tư."""
+    me = session['user_id']
+    if isinstance(me, str):
+        return jsonify({'status': 'error', 'message': 'Tài khoản không hỗ trợ gửi tệp.'}), 403
+    file = request.files.get('file')
+    if not file or not file.filename:
+        return jsonify({'status': 'error', 'message': 'Chưa chọn tệp.'}), 400
+    ext = file.filename.rsplit('.', 1)[-1].lower() if '.' in file.filename else ''
+    if ext not in CHAT_FILE_EXTENSIONS:
+        return jsonify({'status': 'error', 'message': 'Chỉ hỗ trợ PDF, Word, Excel, PowerPoint, TXT, ZIP.'}), 400
+    data = file.read(CHAT_FILE_MAX_BYTES + 1)
+    if not data:
+        return jsonify({'status': 'error', 'message': 'Tệp rỗng.'}), 400
+    if len(data) > CHAT_FILE_MAX_BYTES:
+        return jsonify({'status': 'error', 'message': 'Tệp vượt quá 10MB.'}), 400
+    if ext in _FILE_MAGIC and not data.startswith(_FILE_MAGIC[ext]):
+        return jsonify({'status': 'error', 'message': 'Nội dung tệp không khớp định dạng.'}), 400
+    name = f'{me}_{_uuid.uuid4().hex}.{ext}'
+    with open(os.path.join(CHAT_IMAGE_FOLDER, name), 'wb') as f:
+        f.write(data)
+    original = secure_filename(file.filename) or f'tai-lieu.{ext}'
+    return jsonify({'status': 'ok', 'file_url': f'/chat-file/{name}', 'file_name': original[:120],
+                    'size': len(data)})
+
+
+@app.route('/chat-file/<name>')
+@login_required
+def serve_private_chat_file(name):
+    """Tài liệu chat riêng tư: chỉ người gửi hoặc thành viên hội thoại được tải về."""
+    m = re.match(r'^(\d+)_[0-9a-f]{32}\.(pdf|docx?|xlsx?|pptx?|txt|zip)$', name)
+    me = session['user_id']
+    if not m or isinstance(me, str):
+        abort(404)
+    url = f'/chat-file/{name}'
+    allowed = int(m.group(1)) == me or DirectMessage.query.filter(
+        DirectMessage.image_url == url,
+        db.or_(DirectMessage.sender_id == me, DirectMessage.receiver_id == me)).first() is not None
+    path = os.path.join(CHAT_IMAGE_FOLDER, name)
+    if not allowed or not os.path.exists(path):
+        abort(404)
+    msg = DirectMessage.query.filter_by(image_url=url).first()
+    dl_name = (msg.content if msg and msg.content else name).split('\n')[0][:120]
+    resp = send_from_directory(CHAT_IMAGE_FOLDER, name, as_attachment=True,
+                               download_name=secure_filename(dl_name) or name)
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    resp.headers['Cache-Control'] = 'private, max-age=3600'
+    return resp
 
 
 @app.route('/chat-image/<name>')

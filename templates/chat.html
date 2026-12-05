@@ -66,6 +66,16 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                     </svg>
                 </button>
+                <!-- Camera (điện thoại): mở thẳng camera sau -->
+                <input type="file" id="camera-file-input" accept="image/*" capture="environment" class="hidden">
+                <button id="camera-btn" type="button" title="{{ 'Take photo' if current_lang == 'en' else 'Chụp ảnh' }}" aria-label="{{ 'Take photo' if current_lang == 'en' else 'Chụp ảnh' }}" class="sm:hidden min-w-[44px] min-h-[44px] bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-brand-600 p-2.5 rounded-xl transition shrink-0 flex items-center justify-center">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3.2" stroke-width="1.8"/></svg>
+                </button>
+                <!-- Gửi tài liệu -->
+                <input type="file" id="doc-file-input" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip" class="hidden">
+                <button id="doc-upload-btn" type="button" title="{{ 'Send document' if current_lang == 'en' else 'Gửi tài liệu' }}" aria-label="{{ 'Send document' if current_lang == 'en' else 'Gửi tài liệu' }}" class="min-w-[44px] min-h-[44px] bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-brand-600 p-2.5 rounded-xl transition shrink-0 flex items-center justify-center">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
+                </button>
                 <input type="text" id="chat-input" class="flex-grow bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 rounded-xl px-4 py-2.5 text-base sm:text-sm text-slate-800 transition" placeholder="{{ t('chat_page.input_placeholder') }}">
                 <button id="send-btn" class="min-w-[44px] min-h-[44px] bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl transition shadow-sm flex items-center justify-center shrink-0">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
@@ -142,6 +152,14 @@
 
     function renderMessageContent(msg, isMe) {
         let html = '';
+        if (msg.image_url && msg.image_url.startsWith('/chat-file/')) {
+            const fname = (msg.content || '').replace(/^📎\s*/, '') || (isEn ? 'Document' : 'Tài liệu');
+            const ext = (msg.image_url.split('.').pop() || '').toUpperCase();
+            return `<a href="${escapeHtml(msg.image_url)}" class="flex items-center gap-3 min-w-[200px] max-w-[280px] no-underline" download>
+                <span class="w-10 h-10 rounded-lg ${isMe ? 'bg-white/20' : 'bg-brand-50 text-brand-700'} flex items-center justify-center text-[10px] font-extrabold shrink-0">${escapeHtml(ext)}</span>
+                <span class="min-w-0"><span class="block font-semibold truncate">${escapeHtml(fname)}</span>
+                <span class="block text-[10px] opacity-75">${isEn ? 'Tap to download' : 'Nhấn để tải về'}</span></span></a>`;
+        }
         const hasText = msg.content && msg.content !== '[Hình ảnh]';
         if (msg.image_url) {
             html += `<div class="relative group my-0.5">
@@ -288,6 +306,49 @@
         imageFileInput.value = '';
     });
     
+    // Camera trực tiếp (điện thoại)
+    const cameraInput = document.getElementById('camera-file-input');
+    document.getElementById('camera-btn').addEventListener('click', () => cameraInput.click());
+    cameraInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) selectImage(file);
+        cameraInput.value = '';
+    });
+
+    // Gửi tài liệu
+    const docInput = document.getElementById('doc-file-input');
+    const docBtn = document.getElementById('doc-upload-btn');
+    docBtn.addEventListener('click', () => docInput.click());
+    docInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        docInput.value = '';
+        if (!file) return;
+        if (file.size > 10 * 1024 * 1024) {
+            alert(isEn ? 'File must be smaller than 10MB.' : 'Tệp phải nhỏ hơn 10MB.');
+            return;
+        }
+        docBtn.disabled = true; docBtn.classList.add('opacity-50');
+        try {
+            const fd = new FormData();
+            fd.append('file', file);
+            const res = await fetch('/api/chat/upload-file', { method: 'POST', body: fd });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || d.status !== 'ok') throw new Error(d.message || (isEn ? 'Upload failed.' : 'Tải tệp thất bại.'));
+            const r2 = await fetch(`/api/direct-messages/${otherUserId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ content: '📎 ' + file.name.slice(0, 120), image_url: d.file_url })
+            });
+            if (!r2.ok) throw new Error(isEn ? 'Send failed.' : 'Gửi thất bại.');
+            fetchMessages();
+            setTimeout(() => { chatBox.scrollTop = chatBox.scrollHeight; }, 150);
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            docBtn.disabled = false; docBtn.classList.remove('opacity-50');
+        }
+    });
+
     imagePreviewRemove.addEventListener('click', () => {
         pendingImageFile = null;
         pendingImageDataUrl = null;
