@@ -2000,7 +2000,22 @@
         }
 
         function formatTyping(raw) {
-            const digits = String(raw || '').replace(/\D/g, '').slice(0, 8);
+            let digits = String(raw || '').replace(/\D/g, '');
+            // Ngày: chữ số đầu > 3 → tự thêm 0 (vd "5" → "05"); không cho vượt 31
+            if (digits.length && +digits[0] > 3) digits = '0' + digits;
+            if (digits.length >= 2) {
+                let dd = +digits.slice(0, 2);
+                if (dd > 31) dd = 31;
+                digits = String(dd).padStart(2, '0') + digits.slice(2);
+            }
+            // Tháng: chữ số đầu > 1 → tự thêm 0; không cho vượt 12
+            if (digits.length >= 3 && +digits[2] > 1) digits = digits.slice(0, 2) + '0' + digits.slice(2);
+            if (digits.length >= 4) {
+                let mm = +digits.slice(2, 4);
+                if (mm > 12) mm = 12;
+                digits = digits.slice(0, 2) + String(mm).padStart(2, '0') + digits.slice(4);
+            }
+            digits = digits.slice(0, 8);
             if (digits.length <= 2) return digits;
             if (digits.length <= 4) return digits.slice(0, 2) + '/' + digits.slice(2);
             return digits.slice(0, 2) + '/' + digits.slice(2, 4) + '/' + digits.slice(4);
@@ -2077,15 +2092,25 @@
             }
         });
 
-        display.addEventListener('input', syncFromDisplay);
+        function markInvalid(on) {
+            display.classList.toggle('border-rose-400', on);
+            display.classList.toggle('ring-1', on);
+            display.classList.toggle('ring-rose-300', on);
+            display.title = on ? 'Ngày chưa hợp lệ – nhập theo dạng dd/mm/yyyy (vd 21/11/2026)' : '';
+        }
+        display.addEventListener('input', function() { syncFromDisplay(); markInvalid(false); });
         display.addEventListener('compositionend', syncFromDisplay);
-        display.addEventListener('blur', syncFromDisplay);
+        display.addEventListener('blur', function() {
+            syncFromDisplay();
+            markInvalid(!!display.value && !el.value);
+        });
 
         nativePicker.addEventListener('change', function() {
             if (nativePicker.value) {
                 el.value = nativePicker.value;
                 el.dataset.vnInvalid = '0';
                 display.value = window.vtFormatDateVn(nativePicker.value);
+                markInvalid(false);
             } else {
                 el.value = '';
                 el.dataset.vnInvalid = '0';

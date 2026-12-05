@@ -223,6 +223,7 @@
 {% include '_translator_cards.html' %}
 <script>
 const CURRENT_LANG = "{{ current_lang }}";
+const IS_HIRER = {{ 'true' if (current_user and current_user.role == 'hirer') else 'false' }};
 
 const emptyFilters = () => ({ languages: [], specialties: [], locations: [], workModes: [], minJobs: null, priceRange: null, minRating: null, badges: [], demoType: 'all', query: '' });
 let filters = emptyFilters();
@@ -312,7 +313,7 @@ function cbSection(title, cls, s, items) {
   items.forEach(([v, n], i) => {
     const id = `${cls}-${i}-${s}`;
     html += `<div><input type="checkbox" class="filter-cb ${cls}-${s}" id="${id}" value="${esc(v)}">
-    <label for="${id}" class="filter-label"><span class="filter-indicator"></span><span class="text-xs">${esc(v)} <span class="text-slate-400">(${n})</span></span></label></div>`;
+    <label for="${id}" class="filter-label"><span class="filter-indicator"></span><span class="text-xs">${esc(v)}</span></label></div>`;
   });
   return html + `</div></div>`;
 }
@@ -329,6 +330,12 @@ function buildFilterForm(s) {
     { label: 'Đã thẩm định minh chứng', value: 'verified' },
     { label: 'Hồ sơ mẫu (Demo)', value: 'demo' },
   ];
+  // Tài khoản khách hàng (KH) không cần lọc "Hồ sơ mẫu (Demo)"
+  if (IS_HIRER) {
+    const i = TYPE_OPTIONS.findIndex(o => o.value === 'demo');
+    if (i >= 0) TYPE_OPTIONS.splice(i, 1);
+    if (filters.demoType === 'demo') filters.demoType = 'all';
+  }
   html += `<div class="filter-section"><h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">${typeHeader}</h4><div class="space-y-1">`;
   TYPE_OPTIONS.forEach(opt => {
     const id = `type-${opt.value}-${s}`;
