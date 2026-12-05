@@ -389,28 +389,28 @@
                     {{ t('job_detail_page.bidding_sub') }}
                 </p>
 
-                <form id="proposal-actual-form" method="POST" action="{{ url_for('job_detail', job_id=job.id) }}" class="space-y-4" onsubmit="openApplyModal(event)">
+                <form id="proposal-actual-form" method="POST" action="{{ url_for('job_detail', job_id=job.id) }}" class="space-y-3" onsubmit="openApplyModal(event)">
                     <div>
                         <label class="block text-slate-700 font-bold mb-1.5 text-xs uppercase tracking-wider">
                             {{ t('job_detail_page.cover_letter_label') }} <span class="text-xs text-slate-400 font-normal normal-case">(Không bắt buộc)</span>
                         </label>
-                        <textarea name="cover_letter" rows="5"
-                            class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-slate-50/50 leading-relaxed"
+                        <textarea name="cover_letter" rows="3"
+                            class="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-slate-50/50 leading-snug resize-y"
                             placeholder="{{ t('job_detail_page.cover_letter_placeholder') }}">{{ form_data.get('cover_letter', '') if form_data else '' }}</textarea>
                     </div>
 
                     <div>
                         <label class="block text-slate-700 font-bold mb-1.5 text-xs uppercase tracking-wider">Phạm vi công việc <span class="text-xs text-slate-400 font-normal normal-case">(Không bắt buộc)</span></label>
-                        <textarea name="scope" rows="3" maxlength="2000" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-slate-50/50 leading-relaxed" placeholder="Bạn sẽ thực hiện những gì, khối lượng nào, không bao gồm gì...">{{ form_data.get('scope', '') if form_data else '' }}</textarea>
+                        <textarea name="scope" rows="2" maxlength="2000" class="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-slate-50/50 leading-snug resize-y" placeholder="Bạn sẽ thực hiện những gì, khối lượng nào, không bao gồm gì...">{{ form_data.get('scope', '') if form_data else '' }}</textarea>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label class="block text-slate-700 font-bold mb-1.5 text-xs uppercase tracking-wider">Điều kiện bàn giao</label>
-                            <textarea name="delivery_terms" rows="3" maxlength="2000" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-slate-50/50 leading-relaxed" placeholder="Định dạng, cách bàn giao...">{{ form_data.get('delivery_terms', '') if form_data else '' }}</textarea>
+                            <label class="block text-slate-700 font-bold mb-1.5 text-xs uppercase tracking-wider">Điều kiện bàn giao <span class="text-xs text-slate-400 font-normal normal-case">(Không bắt buộc)</span></label>
+                            <textarea name="delivery_terms" rows="2" maxlength="2000" class="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-slate-50/50 leading-snug resize-y" placeholder="Định dạng, cách bàn giao...">{{ form_data.get('delivery_terms', '') if form_data else '' }}</textarea>
                         </div>
                         <div>
-                            <label class="block text-slate-700 font-bold mb-1.5 text-xs uppercase tracking-wider">Điều kiện chỉnh sửa</label>
-                            <textarea name="revision_terms" rows="3" maxlength="2000" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-slate-50/50 leading-relaxed" placeholder="Số lần chỉnh sửa, thời hạn góp ý...">{{ form_data.get('revision_terms', '') if form_data else '' }}</textarea>
+                            <label class="block text-slate-700 font-bold mb-1.5 text-xs uppercase tracking-wider">Điều kiện chỉnh sửa <span class="text-xs text-slate-400 font-normal normal-case">(Không bắt buộc)</span></label>
+                            <textarea name="revision_terms" rows="2" maxlength="2000" class="w-full px-3.5 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-slate-50/50 leading-snug resize-y" placeholder="Số lần chỉnh sửa, thời hạn góp ý...">{{ form_data.get('revision_terms', '') if form_data else '' }}</textarea>
                         </div>
                     </div>
 
@@ -421,9 +421,9 @@
                         <div id="quote-box" data-qty="{{ job.quote_quantity }}" data-unit="{{ job.quote_unit_label }}"
                              data-posted-total="{{ job.posted_price or '' }}">
                             <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                                <label for="proposal-price-input" class="min-w-0 flex-1 block text-slate-700 font-bold text-xs uppercase tracking-wider">
+                                <label for="proposal-price-input" class="min-w-0 flex-1 block font-bold text-xs uppercase tracking-wider {{ 'text-slate-700' if job.posted_price else 'text-brand-700' }}">
                                     {{ t('job_detail_page.rate_label') }}
-                                    {% if job.posted_price %}<span class="text-xs text-slate-400 font-normal normal-case">(Không bắt buộc)</span>{% else %}<span class="text-red-500">*</span>{% endif %}
+                                    {% if job.posted_price %}<span class="text-xs text-slate-400 font-normal normal-case">(Không bắt buộc)</span>{% else %}<span class="text-rose-600 font-extrabold">*</span> <span class="text-[10px] font-bold normal-case tracking-normal text-rose-600 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5 align-middle">Bắt buộc</span>{% endif %}
                                 </label>
                                 {% if per_unit %}
                                 <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold" role="radiogroup" aria-label="Cách nhập giá">
@@ -458,7 +458,7 @@
                         <!-- Thời gian hoàn thành -->
                         <div>
                             <label class="block text-slate-700 font-bold mb-1.5 text-xs uppercase tracking-wider">
-                                {{ t('job_detail_page.delivery_label') }}
+                                {{ t('job_detail_page.delivery_label') }} <span class="text-xs text-slate-400 font-normal normal-case">(Không bắt buộc)</span>
                             </label>
                             <div class="flex gap-4 mb-2">
                                 <label class="flex items-center gap-1.5 text-sm cursor-pointer">
