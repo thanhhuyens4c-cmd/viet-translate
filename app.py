@@ -13473,7 +13473,7 @@ def admin_finance():
     for p in pending_payouts:
         info = p.payout_info
         legacy = False
-        if p.kind == 'withdraw' and not info.get('account_number') and p.payee_id:
+        if not info.get('account_number') and p.payee_id:
             # Yêu cầu gửi trước khi có bản chụp tài khoản: hiện tài khoản mặc định hiện tại để admin đối chiếu.
             from services.payout_methods import get_default_payout_method
             acc = get_default_payout_method(p.payee_id) or {}
@@ -13590,6 +13590,13 @@ def _close_withdraw_notifications(payment_id):
     """Yêu cầu rút tiền đã được xử lý: thông báo tương ứng không còn là việc cần làm."""
     AdminNotification.query.filter_by(type='WALLET_WITHDRAW', related_id=payment_id, is_read=False) \
         .update({'is_read': True})
+    p = db.session.get(PaymentTransaction, payment_id)
+    if p is not None and p.kind == 'refund' and p.contract_id:
+        from services.finance_alerts import REFUND_TYPES
+        AdminNotification.query.filter(AdminNotification.type.in_(REFUND_TYPES),
+                                       AdminNotification.related_id == p.contract_id,
+                                       AdminNotification.is_read.is_(False)) \
+            .update({'is_read': True}, synchronize_session=False)
 
 
 def _admin_payment_back():
@@ -13686,6 +13693,44 @@ def admin_notifications():
     pending_withdraws = PT.query.filter(PT.kind == 'withdraw', PT.status == 'pending').all()
     pending_withdraw_ids = {p.id for p in pending_withdraws}
 
+    withdraw_by_id = {p.id: p for p in pending_withdraws}
+    refund_by_contract = {p.contract_id: p for p in pending_refunds}
+    now = datetime.utcnow()
+
+    def business_deadline(start, days):
+        d, left = start + timedelta(hours=7), days   # đếm ngày làm việc theo giờ Việt Nam
+        while left > 0:
+            d += timedelta(days=1)
+            if d.weekday() < 5:
+                left -= 1
+        return d - timedelta(hours=7)
+
+    def payout_info(p):
+        """Tài khoản nhận + hạn chuyển khoản cho một khoản rút / hoàn đang chờ."""
+        if p is None:
+            return None
+        from services import payments as pay_svc
+        from services.payout_methods import get_default_payout_method
+        info, live = p.payout_info, False
+        if not info.get('account_number') and p.payee_id:
+            info, live = (get_default_payout_method(p.payee_id) or {}), True
+        user = db.session.get(User, p.payee_id) if p.payee_id else None
+        # Rút tiền: 2 ngày làm việc (mục 9). Hoàn về phương thức gốc: tối đa 7 ngày làm việc.
+        due = business_deadline(p.created_at or now, 2 if p.kind == 'withdraw' else 7)
+        has_acc = bool(info.get('account_number'))
+        return {
+            'p': p, 'user': user, 'live': live, 'has_account': has_acc,
+            'bank': info.get('bank_short_name') or info.get('bank_code') or '',
+            'bank_name': info.get('bank_name') or '',
+            'account_number': info.get('account_number') or '',
+            'holder': info.get('account_holder_name') or '',
+            'branch': info.get('branch') or '',
+            'note': pay_svc.withdrawal_transfer_note(p),
+            'qr': pay_svc.payout_qr_url(p, info) if has_acc else None,
+            'due': due, 'overdue': now > due,
+            'hours_left': int((due - now).total_seconds() // 3600),
+        }
+
     def needs_action(n):
         if n.type in fa.REFUND_TYPES:
             return n.related_id in pending_refund_contracts
@@ -13709,8 +13754,13 @@ def admin_notifications():
         if cat == 'action' and not action:
             continue
         label, group = fa.TYPES.get(n.type, (None, None))
+        payout = None
+        if action and n.type == 'WALLET_WITHDRAW':
+            payout = payout_info(withdraw_by_id.get(n.related_id))
+        elif action and n.type in fa.REFUND_TYPES:
+            payout = payout_info(refund_by_contract.get(n.related_id))
         items.append({'n': n, 'summary': summary, 'rows': rows, 'label': label,
-                      'group': group, 'action': action})
+                      'group': group, 'action': action, 'payout': payout})
 
     since = datetime.utcnow() - timedelta(days=30)
 
@@ -13722,6 +13772,8 @@ def admin_notifications():
         'refund_pending_amount': sum(p.amount for p in pending_refunds),
         'withdraw_pending_count': len(pending_withdraws),
         'withdraw_pending_amount': sum(p.amount for p in pending_withdraws),
+        'overdue_count': sum(1 for p in pending_refunds + pending_withdraws
+                             if now > business_deadline(p.created_at or now, 2 if p.kind == 'withdraw' else 7)),
         'refunded_30d': total(PT.kind == 'refund', PT.created_at >= since),
         'vouchers_30d': total(PT.kind == 'voucher', PT.created_at >= since),
         'cancel_hirer_30d': Contract.query.filter(Contract.status == 'cancelled', Contract.cancelled_by == 'hirer',

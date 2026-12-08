@@ -276,6 +276,8 @@ def payout_account_snapshot(account):
 
 def withdrawal_transfer_note(payment):
     """Nội dung chuyển khoản admin ghi khi trả tiền rút, để người nhận đối chiếu."""
+    if payment.kind == 'refund':
+        return f'VIETTRANSLATE HOAN TIEN HD{payment.contract_id} {payment.id}'
     return f'VIETTRANSLATE RUT TIEN {payment.id}'
 
 

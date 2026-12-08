@@ -187,7 +187,9 @@
                     <div class="bank-line"><span class="lbl">Nội dung CK</span>
                         <code style="font-size: 12px">{{ row.note }}</code>
                         <button type="button" class="copy-btn" data-copy="{{ row.note }}">Sao chép</button></div>
-                    {% if row.legacy %}
+                    {% if row.legacy and p.kind == 'refund' %}
+                    <div style="font-size: 11px; color: var(--warning)">Đang hiện tài khoản nhận tiền mặc định hiện tại của khách (lúc hủy khách chưa khai báo). Gọi xác nhận với khách trước khi chuyển.</div>
+                    {% elif row.legacy %}
                     <div style="font-size: 11px; color: var(--warning)">Yêu cầu gửi trước khi hệ thống lưu tài khoản nhận; đang hiện tài khoản mặc định hiện tại. Đối chiếu với "{{ p.transaction_ref }}" trước khi chuyển.</div>
                     {% endif %}
                     {% elif p.kind == 'withdraw' %}
@@ -197,6 +199,7 @@
                     <div class="bank-line"><span class="lbl">Hợp đồng</span>
                         {% if p.contract_id %}<a href="{{ url_for('admin_contracts') }}?search={{ p.contract_id }}" style="color: var(--brand)">#CTR-{{ p.contract_id }}</a>{% endif %}
                         <span style="color: var(--muted); font-size: 11px">Hoàn về tài khoản khách đã dùng để thanh toán</span></div>
+                    <div style="font-size: 11px; color: var(--danger)">Khách chưa khai báo tài khoản nhận tiền. Đối chiếu sao kê khoản thanh toán gốc hoặc liên hệ khách{% if row.user %} ({{ row.user.email }}{% if row.user.phone %} · {{ row.user.phone }}{% endif %}){% endif %} để lấy số tài khoản.</div>
                     {% endif %}
                 </div>
                 <div style="display:flex; gap:8px; margin-top: 14px; flex-wrap: wrap">

@@ -162,9 +162,14 @@ def settle(contract, refund_percent, *, refund_fee, refund_to='wallet', waive_co
 
     deposit.status = 'refunded' if translator_net == 0 and platform_fee == 0 else 'completed'
     if refund_total > 0:
+        payout_account = None
+        if refund_to == 'original':
+            # Chụp tài khoản nhận của khách lúc hoàn, để admin chuyển khoản đúng chỗ.
+            from services.payout_methods import get_default_payout_method
+            payout_account = payments.payout_account_snapshot(get_default_payout_method(contract.hirer_id))
         db.session.add(PaymentTransaction(
             contract_id=contract.id, user_id=contract.hirer_id, payee_id=contract.hirer_id,
-            kind='refund', amount=refund_total,
+            kind='refund', amount=refund_total, payout_account=payout_account,
             status='completed' if refund_to == 'wallet' else 'pending', payment_method=refund_to))
     if translator_net > 0:
         db.session.add(PaymentTransaction(

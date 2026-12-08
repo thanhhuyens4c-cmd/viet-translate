@@ -78,6 +78,16 @@ def _who(user):
     return f"{name} (#{user.id})"
 
 
+def _account_text(user_id, user):
+    from services.payout_methods import get_default_payout_method
+    acc = get_default_payout_method(user_id) or {}
+    if acc.get('account_number'):
+        return (f"{acc.get('bank_short_name') or acc.get('bank_code') or ''} · STK {acc['account_number']}"
+                f" · Chủ TK {acc.get('account_holder_name') or ''}")
+    contact = ' · '.join(x for x in (getattr(user, 'email', ''), getattr(user, 'phone', '')) if x)
+    return f"Khách chưa khai báo tài khoản – liên hệ {contact}" if contact else 'Khách chưa khai báo tài khoản'
+
+
 def _contract_rows(c):
     return [
         ('Hợp đồng', f"#{c.id}"),
@@ -139,6 +149,7 @@ def settlement(contract, result, *, refund_percent, refund_fee, refund_to, waive
         ('Hoa hồng sàn', 'Miễn hoa hồng' if waive_commission else vnd(result['commission'])),
         ('PDV thực nhận vào ví', vnd(result['translator_net'])),
         ('Sàn thu', vnd(result['platform_fee'])),
+        ('Tài khoản nhận hoàn', _account_text(c.hirer_id, c.hirer) if pending_transfer else None),
         ('Phí chuyển khoản hoàn tiền', ('Sàn chịu (lỗi PDV hoặc sàn)' if cancelled_by in ('translator', 'admin')
                                         or type_ == 'FIN_REFUND_LATE' else 'Theo bên có lỗi')
          if pending_transfer else None),

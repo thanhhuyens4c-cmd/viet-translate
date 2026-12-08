@@ -91,6 +91,46 @@ class FinanceAlertTests(unittest.TestCase):
         lifecycle.complete_contract(c)
         self.assertEqual(len(self.notifs('FIN_RELEASE')), 1)
 
+    def login_admin(self):
+        now_ts = datetime.utcnow().timestamp()
+        with self.client.session_transaction() as s:
+            s.update(admin_id=self.admin.id, admin_role='super_admin', admin_session_created=now_ts,
+                     admin_session_last_seen=now_ts, admin_csrf_token='tok')
+
+    def test_refund_to_original_shows_customer_bank_account(self):
+        import uuid
+        from models import PayoutMethod, PaymentTransaction
+        db.session.add(PayoutMethod(id=str(uuid.uuid4()), user_id=self.hirer.id, bank_code='VCB',
+                                    bank_short_name='Vietcombank', bank_name='Ngoại thương',
+                                    account_number='0123456789', masked_account_number='****6789',
+                                    account_holder_name='NGUYEN VAN A', is_default=True))
+        c = self.contract()
+        lifecycle.cancel_by_translator(c, now=NOW, refund_to='original')
+        db.session.commit()
+        refund = PaymentTransaction.query.filter_by(contract_id=c.id, kind='refund').one()
+        self.assertEqual(refund.payout_info['account_number'], '0123456789')
+        rows = dict(finance_alerts.parse(self.notifs('FIN_REFUND_TRANSLATOR')[0])[1])
+        self.assertIn('0123456789', rows['Tài khoản nhận hoàn'])
+        self.login_admin()
+        html = self.client.get('/admin/notifications?cat=action').get_data(as_text=True)
+        self.assertIn('0123456789', html)
+        self.assertIn('NGUYEN VAN A', html)
+        self.assertIn(f'HOAN TIEN HD{c.id}', html)
+        # Đánh dấu đã chuyển khoản: thông báo hết "Cần xử lý".
+        r = self.client.post(f'/admin/payments/{refund.id}/complete-withdrawal',
+                             data={'_csrf_token': 'tok', 'next': '/admin/notifications?cat=action'})
+        self.assertEqual(r.status_code, 302)
+        html = self.client.get('/admin/notifications?cat=action').get_data(as_text=True)
+        self.assertNotIn('0123456789', html)
+
+    def test_refund_without_account_warns_admin(self):
+        c = self.contract()
+        lifecycle.cancel_by_translator(c, now=NOW, refund_to='original')
+        db.session.commit()
+        self.login_admin()
+        html = self.client.get('/admin/notifications?cat=action').get_data(as_text=True)
+        self.assertIn('chưa khai báo tài khoản', html)
+
     def test_admin_page_shows_finance_breakdown_and_action_filter(self):
         c = self.contract()
         lifecycle.cancel_by_translator(c, now=NOW, refund_to='original')

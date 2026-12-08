@@ -1,6 +1,14 @@
 {% extends "admin_base.html" %}
 
-{% block title %}Trung tâm Thông báo{% endblock %}
+{% block title %}Trung tâm Thông báo<script>
+document.addEventListener('click', function (e) {
+    var b = e.target.closest('.copy-btn'); if (!b) return;
+    navigator.clipboard && navigator.clipboard.writeText(b.dataset.copy).then(function () {
+        var t = b.textContent; b.textContent = 'Đã chép'; setTimeout(function () { b.textContent = t; }, 1200);
+    });
+});
+</script>
+{% endblock %}
 
 {% block content %}
 {% macro vnd(v) %}{{ ('{:,}'.format(v or 0)).replace(',', '.') }}đ{% endmacro %}
@@ -35,6 +43,22 @@
     .action-pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(245,158,11,0.18); color: #fbbf24; }
     .terms-box { font-size: 12.5px; color: #94a3b8; line-height: 1.6; }
     .terms-box b { color: #e2e8f0; }
+    .pay-box { margin-top: 12px; border: 1px solid rgba(245,158,11,0.45); border-radius: 12px; padding: 12px 14px; background: rgba(245,158,11,0.05); }
+    .pay-box.overdue { border-color: rgba(239,68,68,0.6); background: rgba(239,68,68,0.07); }
+    .pay-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-size: 13px; font-weight: 700; color: #fbbf24; margin-bottom: 8px; }
+    .pay-box.overdue .pay-head, .pay-box.overdue .pay-due { color: #f87171; }
+    .pay-amt { font-size: 18px; color: #f8fafc; font-variant-numeric: tabular-nums; }
+    .pay-due { font-size: 12px; font-weight: 600; color: #94a3b8; margin-left: auto; }
+    .pay-body { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+    .pay-body dl { flex: 1 1 320px; display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; margin: 0; font-size: 13px; }
+    .pay-body dt { color: #94a3b8; }
+    .pay-body dd { margin: 0; color: #e2e8f0; overflow-wrap: anywhere; }
+    .pay-body .mono { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+    .pay-body .muted { color: #94a3b8; font-size: 12px; }
+    .pay-qr { width: 150px; height: 150px; border-radius: 8px; background: #fff; padding: 4px; }
+    .warn-text { color: #f87171; }
+    .copy-btn { font-size: 11px; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: #94a3b8; cursor: pointer; }
+    .copy-btn:hover { color: #f1f5f9; }
     @media (max-width: 640px) { .fin-detail dl { grid-template-columns: 1fr; } .fin-detail dt { border-bottom: 0; padding-bottom: 0; } }
 </style>
 
@@ -55,6 +79,11 @@
         <div class="k">Rút tiền chờ xử lý</div>
         <div class="v">{{ fin.withdraw_pending_count }}</div>
         <div class="s">{{ vnd(fin.withdraw_pending_amount) }} · hạn 2 ngày làm việc</div>
+    </a>
+    <a class="fin-tile {% if fin.overdue_count %}warn{% endif %}" href="{{ url_for('admin_notifications', cat='action') }}"{% if fin.overdue_count %} style="border-color: rgba(239,68,68,0.6)"{% endif %}>
+        <div class="k">Khoản chi trả quá hạn</div>
+        <div class="v"{% if fin.overdue_count %} style="color:#f87171"{% endif %}>{{ fin.overdue_count }}</div>
+        <div class="s">Rút quá 2 ngày / hoàn quá 7 ngày làm việc</div>
     </a>
     <div class="fin-tile">
         <div class="k">Đã hoàn cho khách (30 ngày)</div>
@@ -137,6 +166,38 @@
                     </details>
                     {% endif %}
 
+                    {% if it.payout %}{% set po = it.payout %}
+                    <div class="pay-box {% if po.overdue %}overdue{% endif %}">
+                        <div class="pay-head">
+                            <span>{{ 'Chuyển khoản rút tiền' if po.p.kind == 'withdraw' else 'Chuyển khoản hoàn tiền cho khách' }}</span>
+                            <span class="pay-amt">{{ vnd(po.p.amount) }}</span>
+                            <span class="pay-due">{% if po.overdue %}Quá hạn {{ (-po.hours_left) // 24 }} ngày {{ (-po.hours_left) % 24 }} giờ{% else %}Hạn {{ (po.due + timedelta(hours=7)).strftime('%d/%m %H:%M') }} · còn {{ po.hours_left }} giờ{% endif %}</span>
+                        </div>
+                        <div class="pay-body">
+                            <dl>
+                                <dt>Người nhận</dt><dd>{% if po.user %}{{ po.user.name }} · {{ po.user.email }}{% if po.user.phone %} · {{ po.user.phone }}{% endif %}{% else %}#{{ po.p.payee_id }}{% endif %}</dd>
+                                {% if po.has_account %}
+                                <dt>Ngân hàng</dt><dd>{{ po.bank }}{% if po.bank_name %} <span class="muted">– {{ po.bank_name }}</span>{% endif %}{% if po.branch %} <span class="muted">· CN {{ po.branch }}</span>{% endif %}</dd>
+                                <dt>Số tài khoản</dt><dd><b class="mono">{{ po.account_number }}</b> <button type="button" class="copy-btn" data-copy="{{ po.account_number }}">Sao chép</button></dd>
+                                <dt>Chủ tài khoản</dt><dd><b>{{ po.holder }}</b></dd>
+                                <dt>Số tiền</dt><dd><b class="mono">{{ po.p.amount }}</b> <button type="button" class="copy-btn" data-copy="{{ po.p.amount }}">Sao chép</button></dd>
+                                <dt>Nội dung CK</dt><dd><code>{{ po.note }}</code> <button type="button" class="copy-btn" data-copy="{{ po.note }}">Sao chép</button></dd>
+                                {% else %}
+                                <dt>Tài khoản</dt><dd class="warn-text">Người dùng chưa khai báo tài khoản nhận tiền. Liên hệ qua email / SĐT ở trên để lấy số tài khoản{% if po.p.kind == 'refund' %}, hoặc đối chiếu sao kê khoản thanh toán gốc{% endif %}.</dd>
+                                {% endif %}
+                            </dl>
+                            {% if po.live and po.has_account %}<div class="warn-text" style="font-size:11px; margin-top:6px">Đây là tài khoản mặc định hiện tại (không có bản chụp lúc tạo yêu cầu) – xác nhận lại với người dùng trước khi chuyển.</div>{% endif %}
+                            {% if po.qr %}<img class="pay-qr" src="{{ po.qr }}" alt="VietQR chuyển khoản" loading="lazy">{% endif %}
+                        </div>
+                        <form action="{{ url_for('admin_complete_withdrawal', payment_id=po.p.id) }}" method="POST" style="margin-top:10px"
+                              onsubmit="return confirm('Xác nhận đã chuyển khoản {{ vnd(po.p.amount) }} cho {{ po.user.name if po.user else 'người dùng' }}? Người dùng sẽ được báo ngay.');">
+                            <input type="hidden" name="_csrf_token" value="{{ admin_csrf_token }}">
+                            <input type="hidden" name="next" value="{{ url_for('admin_notifications', cat=cat, show=show) }}">
+                            <button type="submit" class="btn btn-sm btn-success">Đã chuyển khoản</button>
+                        </form>
+                    </div>
+                    {% endif %}
+
                     <div class="flex items-center gap-3 mt-3">
                         {% if notif.url %}
                         <a href="{{ notif.url }}" class="text-xs font-semibold text-brand hover:underline flex items-center gap-1">
@@ -179,4 +240,12 @@
         <p><b>Hoàn và rút (mục 9):</b> hoàn vào ví ngay, hoặc về phương thức gốc trong 5–7 ngày làm việc; lỗi bên nào bên đó chịu phí chuyển khoản. Rút tiền tối thiểu 100.000đ, sàn chuyển trong 2 ngày làm việc.</p>
     </div>
 </details>
+<script>
+document.addEventListener('click', function (e) {
+    var b = e.target.closest('.copy-btn'); if (!b) return;
+    navigator.clipboard && navigator.clipboard.writeText(b.dataset.copy).then(function () {
+        var t = b.textContent; b.textContent = 'Đã chép'; setTimeout(function () { b.textContent = t; }, 1200);
+    });
+});
+</script>
 {% endblock %}
