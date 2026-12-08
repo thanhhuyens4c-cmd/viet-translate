@@ -1,77 +1,149 @@
 {% extends "admin_base.html" %}
 
-{% block title %}Trung tâm Thông báo (Notifications){% endblock %}
+{% block title %}Trung tâm Thông báo{% endblock %}
 
 {% block content %}
+{% macro vnd(v) %}{{ ('{:,}'.format(v or 0)).replace(',', '.') }}đ{% endmacro %}
+<style>
+    .fin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .fin-tile { background: var(--surface, rgba(148,163,184,0.06)); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; text-decoration: none; display: block; }
+    .fin-tile .k { font-size: 12px; color: #94a3b8; }
+    .fin-tile .v { font-size: 20px; font-weight: 700; color: #f1f5f9; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .fin-tile .s { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .fin-tile.warn { border-color: rgba(245,158,11,0.45); }
+    .fin-tile.warn .v { color: #fbbf24; }
+    .notif-row { padding: 16px; border-left: 4px solid transparent; }
+    .notif-row.unread { background: var(--brand-light); border-left-color: var(--brand); }
+    .notif-row.action { border-left-color: #f59e0b; }
+    .notif-ico { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .g-refund   { background: rgba(239,68,68,0.15);  color: #f87171; }
+    .g-release  { background: rgba(34,197,94,0.15);  color: #4ade80; }
+    .g-voucher  { background: rgba(168,85,247,0.15); color: #c084fc; }
+    .g-violation{ background: rgba(245,158,11,0.15); color: #fbbf24; }
+    .g-danger   { background: rgba(239,68,68,0.25);  color: #fca5a5; }
+    .g-payout   { background: rgba(59,130,246,0.15); color: #60a5fa; }
+    .g-info, .g-none { background: rgba(100,116,139,0.2); color: #cbd5e1; }
+    .fin-detail { margin-top: 10px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .fin-detail summary { cursor: pointer; padding: 8px 12px; font-size: 12px; font-weight: 600; color: #94a3b8; list-style: none; }
+    .fin-detail summary::-webkit-details-marker { display: none; }
+    .fin-detail[open] summary { border-bottom: 1px solid var(--border); }
+    .fin-detail dl { display: grid; grid-template-columns: minmax(150px, 230px) 1fr; margin: 0; font-size: 13px; }
+    .fin-detail dt, .fin-detail dd { padding: 6px 12px; margin: 0; border-bottom: 1px solid rgba(148,163,184,0.08); }
+    .fin-detail dt { color: #94a3b8; }
+    .fin-detail dd { color: #e2e8f0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .fin-detail dd.hl { font-weight: 700; color: #f8fafc; }
+    .action-pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(245,158,11,0.18); color: #fbbf24; }
+    .terms-box { font-size: 12.5px; color: #94a3b8; line-height: 1.6; }
+    .terms-box b { color: #e2e8f0; }
+    @media (max-width: 640px) { .fin-detail dl { grid-template-columns: 1fr; } .fin-detail dt { border-bottom: 0; padding-bottom: 0; } }
+</style>
+
 <div class="page-header">
     <div>
         <h1 class="page-title">Trung tâm Thông báo</h1>
-        <p class="page-subtitle">Quản lý các thông báo quan trọng dành riêng cho Admin</p>
+        <p class="page-subtitle">Thông báo hệ thống và mọi biến động tài chính: hoàn tiền khi khách / PDV hủy, giải ngân, voucher, vi phạm, rút tiền</p>
+    </div>
+</div>
+
+<div class="fin-grid">
+    <a class="fin-tile {% if fin.refund_pending_count %}warn{% endif %}" href="{{ url_for('admin_finance', tab='payouts') }}">
+        <div class="k">Hoàn tiền chờ chuyển khoản</div>
+        <div class="v">{{ fin.refund_pending_count }}</div>
+        <div class="s">{{ vnd(fin.refund_pending_amount) }} · hạn 5–7 ngày làm việc</div>
+    </a>
+    <a class="fin-tile {% if fin.withdraw_pending_count %}warn{% endif %}" href="{{ url_for('admin_finance', tab='payouts') }}">
+        <div class="k">Rút tiền chờ xử lý</div>
+        <div class="v">{{ fin.withdraw_pending_count }}</div>
+        <div class="s">{{ vnd(fin.withdraw_pending_amount) }} · hạn 2 ngày làm việc</div>
+    </a>
+    <div class="fin-tile">
+        <div class="k">Đã hoàn cho khách (30 ngày)</div>
+        <div class="v">{{ vnd(fin.refunded_30d) }}</div>
+        <div class="s">Voucher bồi thường: {{ vnd(fin.vouchers_30d) }}</div>
+    </div>
+    <div class="fin-tile">
+        <div class="k">Hợp đồng bị hủy (30 ngày)</div>
+        <div class="v">{{ fin.cancel_hirer_30d + fin.cancel_translator_30d }}</div>
+        <div class="s">Khách hủy {{ fin.cancel_hirer_30d }} · PDV hủy {{ fin.cancel_translator_30d }}</div>
+    </div>
+    <div class="fin-tile">
+        <div class="k">Vi phạm PDV ghi nhận (30 ngày)</div>
+        <div class="v">{{ fin.violations_30d }}</div>
+        <div class="s">3 điểm / 12 tháng thì khóa tài khoản</div>
     </div>
 </div>
 
 <div class="admin-card">
-    <div class="filter-bar flex justify-between w-full">
-        <div class="flex gap-2">
-            <a href="{{ url_for('admin_notifications', show='all') }}" class="filter-tab {% if show == 'all' %}active{% endif %}">Tất cả</a>
+    <div class="filter-bar flex justify-between w-full flex-wrap gap-2">
+        <div class="flex gap-2 flex-wrap">
+            {% for key, label in [('all', 'Tất cả'), ('finance', 'Tài chính'), ('refund', 'Hoàn tiền / hủy HĐ'), ('action', 'Cần xử lý')] %}
+            <a href="{{ url_for('admin_notifications', cat=key, show=show) }}" class="filter-tab {% if cat == key %}active{% endif %}">
+                {{ label }}{% if key == 'finance' and fin.unread_finance %} <span class="badge badge-yellow">{{ fin.unread_finance }}</span>{% endif %}
+            </a>
+            {% endfor %}
             <div class="filter-sep"></div>
-            <a href="{{ url_for('admin_notifications', show='unread') }}" class="filter-tab {% if show == 'unread' %}active{% endif %}">Chưa đọc</a>
+            <a href="{{ url_for('admin_notifications', cat=cat, show='all') }}" class="filter-tab {% if show != 'unread' %}active{% endif %}">Mọi trạng thái</a>
+            <a href="{{ url_for('admin_notifications', cat=cat, show='unread') }}" class="filter-tab {% if show == 'unread' %}active{% endif %}">Chưa đọc</a>
         </div>
-        
         <form action="{{ url_for('admin_notifications_mark_all') }}" method="POST">
             <input type="hidden" name="_csrf_token" value="{{ admin_csrf_token }}">
             <button type="submit" class="btn btn-sm btn-ghost text-xs">Đánh dấu tất cả đã đọc</button>
         </form>
     </div>
 
-    {% if notifications %}
+    {% if items %}
     <div class="divide-y divide-[var(--border)]">
-        {% for notif in notifications %}
-        <div class="p-4 hover:bg-[rgba(148,163,184,0.04)] transition-colors {% if not notif.is_read %}bg-[var(--brand-light)] border-l-4 border-brand{% else %}border-l-4 border-transparent{% endif %}">
+        {% for it in items %}{% set notif = it.n %}
+        <div class="notif-row {% if not notif.is_read %}unread{% elif it.action %}action{% endif %}">
             <div class="flex items-start gap-4">
-                <div class="flex-shrink-0 mt-1">
-                    {% if notif.type == 'NEW_REPORT' %}
-                        <div class="w-8 h-8 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                        </div>
-                    {% elif notif.type == 'NEW_JOB' %}
-                        <div class="w-8 h-8 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-                        </div>
-                    {% elif notif.type == 'NEW_TRANSLATOR' %}
-                        <div class="w-8 h-8 rounded-full bg-green-500/20 text-green-400 flex items-center justify-center">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                        </div>
-                    {% elif notif.type == 'PAYMENT_ISSUE' %}
-                        <div class="w-8 h-8 rounded-full bg-yellow-500/20 text-yellow-400 flex items-center justify-center">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-                        </div>
+                <div class="notif-ico g-{{ it.group or 'none' }}">
+                    {% if it.group == 'refund' %}
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                    {% elif it.group == 'release' %}
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                    {% elif it.group == 'voucher' %}
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 12v10H4V12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/></svg>
+                    {% elif it.group in ('violation', 'danger') %}
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    {% elif it.group == 'payout' %}
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                     {% else %}
-                        <div class="w-8 h-8 rounded-full bg-slate-700 text-slate-300 flex items-center justify-center">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
-                        </div>
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
                     {% endif %}
                 </div>
-                
+
                 <div class="flex-1 min-w-0">
-                    <div class="flex items-center justify-between gap-2 mb-1">
-                        <p class="text-sm font-semibold text-slate-100 truncate">
-                            {{ notif.title }}
-                        </p>
+                    <div class="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                        <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                            {% if it.label %}<span class="badge badge-gray">{{ it.label }}</span>{% endif %}
+                            {% if it.action %}<span class="action-pill">Cần xử lý</span>{% endif %}
+                            <p class="text-sm font-semibold text-slate-100">{{ notif.title }}</p>
+                        </div>
                         <span class="text-xs text-slate-400 whitespace-nowrap">
                             {{ notif.created_at.strftime('%d/%m/%Y %H:%M') }}
                         </span>
                     </div>
-                    <p class="text-sm text-slate-300 mb-2">{{ notif.message }}</p>
-                    
+                    <p class="text-sm text-slate-300" style="white-space: pre-line">{{ it.summary }}</p>
+
+                    {% if it.rows %}
+                    <details class="fin-detail" {% if it.action %}open{% endif %}>
+                        <summary>Bảng kê tài chính ▾</summary>
+                        <dl>
+                            {% for k, v in it.rows %}
+                            <dt>{{ k }}</dt>
+                            <dd class="{% if k in ('Tổng hoàn cho khách', 'PDV thực nhận vào ví', 'Sàn thu', 'Voucher (10% giá hợp đồng)', 'Nơi nhận tiền hoàn') %}hl{% endif %}">{{ v }}</dd>
+                            {% endfor %}
+                        </dl>
+                    </details>
+                    {% endif %}
+
                     <div class="flex items-center gap-3 mt-3">
                         {% if notif.url %}
                         <a href="{{ notif.url }}" class="text-xs font-semibold text-brand hover:underline flex items-center gap-1">
-                            Xem chi tiết
+                            {{ 'Đến trang chuyển khoản' if it.action and it.group in ('refund', 'payout') else 'Xem chi tiết' }}
                             <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
                         </a>
                         {% endif %}
-                        
                         {% if not notif.is_read %}
                         <form action="{{ url_for('admin_notifications_read', notif_id=notif.id) }}" method="POST" class="inline">
                             <input type="hidden" name="_csrf_token" value="{{ admin_csrf_token }}">
@@ -87,12 +159,24 @@
     {% else %}
     <div class="empty-state">
         <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-            <path d="M13.73 21a2 2 0 01-3.46 0"/>
+            <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/>
         </svg>
         <div class="empty-state-title">Không có thông báo nào</div>
-        <div class="empty-state-desc">Bạn không có thông báo {% if show == 'unread' %}chưa đọc{% endif %} nào lúc này.</div>
+        <div class="empty-state-desc">Không có thông báo {% if cat == 'action' %}cần xử lý{% elif show == 'unread' %}chưa đọc{% endif %} trong mục này.</div>
     </div>
     {% endif %}
 </div>
+
+<details class="admin-card" style="margin-top: 18px; padding: 16px">
+    <summary class="text-sm font-semibold text-slate-100" style="cursor:pointer">Tóm tắt điều khoản phí và hoàn tiền dùng để đối chiếu</summary>
+    <div class="terms-box" style="margin-top: 10px">
+        <p><b>Phí (mục 3):</b> khách trả thêm 2% phí dịch vụ (tối thiểu 10.000đ). PDV trả hoa hồng 10% (5% phần doanh thu với cùng khách vượt 10 triệu, tối thiểu 20.000đ). Hoa hồng chỉ tính trên số PDV thực nhận.</p>
+        <p><b>Giải ngân (mục 4):</b> tự giải ngân 5 ngày sau nộp bài (7 ngày nếu trên 20 trang), 48 giờ sau sự kiện. Khách trễ thanh toán quá 24 giờ thì hợp đồng tự hủy.</p>
+        <p><b>Dịch tài liệu (mục 5):</b> hủy trước khi bắt đầu → hoàn 100% + phí 2% vào ví. Hủy khi đang làm → sàn phân xử (mặc định 50%). PDV trễ hạn quá 24 giờ → hoàn 100% kể cả phí, về phương thức gốc. Đã nghiệm thu → không hoàn.</p>
+        <p><b>Sự kiện (mục 6):</b> ≥7 ngày hoàn 100%, 48 giờ–7 ngày hoàn 50%, &lt;48 giờ hoặc vắng mặt 0%. Hội nghị/cabin: ≥14 ngày 100%, 7–14 ngày 50%, &lt;7 ngày 0%. Bất khả kháng: hoàn 100%, miễn hoa hồng.</p>
+        <p><b>PDV hủy (mục 7):</b> khách luôn được hoàn 100% kể cả phí 2%. Hủy &lt;7 ngày: 1 vi phạm. Không đến/không nộp bài: 2 vi phạm + voucher 10% giá hợp đồng. 3 vi phạm/12 tháng → khóa tài khoản.</p>
+        <p><b>Tranh chấp (mục 8):</b> tiền đóng băng, bằng chứng trong 48 giờ, sàn quyết định trong 5 ngày làm việc, thông báo cả hai bên kèm lý do.</p>
+        <p><b>Hoàn và rút (mục 9):</b> hoàn vào ví ngay, hoặc về phương thức gốc trong 5–7 ngày làm việc; lỗi bên nào bên đó chịu phí chuyển khoản. Rút tiền tối thiểu 100.000đ, sàn chuyển trong 2 ngày làm việc.</p>
+    </div>
+</details>
 {% endblock %}

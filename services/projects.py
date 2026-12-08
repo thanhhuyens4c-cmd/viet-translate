@@ -177,6 +177,8 @@ def accept_delivery(contract_id, hirer_id):
         payments.release_funds(c)
         c.auto_release_at = None
         c = db.session.get(Contract, contract_id)
+        from services import finance_alerts
+        finance_alerts.release(c)
         if c.job:
             c.job.status = 'completed'
         prof = TranslatorProfile.query.filter_by(user_id=c.translator_id).first()

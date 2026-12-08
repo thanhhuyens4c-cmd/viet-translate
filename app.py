@@ -13,7 +13,7 @@ from models import (
     validate_schedule_entries, VerificationDocument, TranslatorVerification,
     VerificationSubmissionVersion, PasswordResetToken, EmailVerificationToken, JobAttachment,
     FavoriteTranslator, ContractEvent, InterpreterService, InterpreterPreference,
-    NotificationSetting, UserSession, SupportTicket
+    NotificationSetting, UserSession, SupportTicket, TranslatorViolation
 )
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -13670,13 +13670,71 @@ def admin_reject_withdrawal(payment_id):
 @admin_login_required
 @require_permission('view_notifications')
 def admin_notifications():
+    """Trung tâm thông báo admin, có nhóm Tài chính: hoàn tiền khi khách / PDV hủy, giải ngân, voucher,
+    vi phạm, rút tiền, theo Điều khoản phí và hoàn tiền."""
+    from services import finance_alerts as fa
+    from sqlalchemy import func
     show_filter = request.args.get('show', 'all')
+    cat = request.args.get('cat', 'all')
+    if cat not in ('all', 'finance', 'refund', 'action'):
+        cat = 'all'
+    PT = PaymentTransaction
+
+    # Việc tài chính còn treo: hoàn về phương thức gốc chưa chuyển khoản, rút tiền chưa xử lý.
+    pending_refunds = PT.query.filter(PT.kind == 'refund', PT.status == 'pending').all()
+    pending_refund_contracts = {p.contract_id for p in pending_refunds}
+    pending_withdraws = PT.query.filter(PT.kind == 'withdraw', PT.status == 'pending').all()
+    pending_withdraw_ids = {p.id for p in pending_withdraws}
+
+    def needs_action(n):
+        if n.type in fa.REFUND_TYPES:
+            return n.related_id in pending_refund_contracts
+        if n.type == 'WALLET_WITHDRAW':
+            return n.related_id in pending_withdraw_ids
+        return n.type == 'FIN_ACCOUNT_LOCKED' and not n.is_read
+
     query = AdminNotification.query
     if show_filter == 'unread':
         query = query.filter_by(is_read=False)
-        
-    notifications = query.order_by(AdminNotification.created_at.desc()).all()
-    return render_template('admin_notifications.html', notifications=notifications, show=show_filter)
+    if cat in ('finance', 'action'):
+        query = query.filter(AdminNotification.type.in_(fa.FINANCE_TYPES))
+    elif cat == 'refund':
+        query = query.filter(AdminNotification.type.in_(fa.REFUND_TYPES))
+    notifications = query.order_by(AdminNotification.created_at.desc()).limit(300).all()
+
+    items = []
+    for n in notifications:
+        summary, rows = fa.parse(n) if n.type.startswith('FIN_') else (n.message, [])
+        action = needs_action(n)
+        if cat == 'action' and not action:
+            continue
+        label, group = fa.TYPES.get(n.type, (None, None))
+        items.append({'n': n, 'summary': summary, 'rows': rows, 'label': label,
+                      'group': group, 'action': action})
+
+    since = datetime.utcnow() - timedelta(days=30)
+
+    def total(*f):
+        return int(db.session.query(func.coalesce(func.sum(PT.amount), 0)).filter(*f).scalar() or 0)
+
+    fin = {
+        'refund_pending_count': len(pending_refunds),
+        'refund_pending_amount': sum(p.amount for p in pending_refunds),
+        'withdraw_pending_count': len(pending_withdraws),
+        'withdraw_pending_amount': sum(p.amount for p in pending_withdraws),
+        'refunded_30d': total(PT.kind == 'refund', PT.created_at >= since),
+        'vouchers_30d': total(PT.kind == 'voucher', PT.created_at >= since),
+        'cancel_hirer_30d': Contract.query.filter(Contract.status == 'cancelled', Contract.cancelled_by == 'hirer',
+                                                  Contract.updated_at >= since).count(),
+        'cancel_translator_30d': Contract.query.filter(Contract.status == 'cancelled',
+                                                       Contract.cancelled_by == 'translator',
+                                                       Contract.updated_at >= since).count(),
+        'violations_30d': TranslatorViolation.query.filter(TranslatorViolation.created_at >= since).count(),
+        'unread_finance': AdminNotification.query.filter(
+            AdminNotification.is_read.is_(False), AdminNotification.type.in_(fa.FINANCE_TYPES)).count(),
+    }
+    return render_template('admin_notifications.html', items=items, notifications=notifications,
+                           show=show_filter, cat=cat, fin=fin)
 
 @app.route('/admin/notifications/<int:notif_id>/read', methods=['POST'])
 @admin_login_required
@@ -13686,7 +13744,7 @@ def admin_notifications_read(notif_id):
     n = AdminNotification.query.get_or_404(notif_id)
     n.is_read = True
     db.session.commit()
-    return redirect(url_for('admin_notifications'))
+    return redirect(request.referrer or url_for('admin_notifications'))
 
 @app.route('/admin/notifications/read-all', methods=['POST'])
 @admin_login_required

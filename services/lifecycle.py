@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from models import (db, Contract, PaymentTransaction, TranslatorProfile,
                     TranslatorSchedule, TranslatorViolation, User)
-from services import payments, pricing, refunds
+from services import finance_alerts, payments, pricing, refunds
 
 
 class LifecycleError(Exception):
@@ -118,6 +118,7 @@ def complete_contract(contract):
     profile = TranslatorProfile.query.filter_by(user_id=contract.translator_id).first()
     if profile:
         profile.total_jobs = (profile.total_jobs or 0) + 1
+    finance_alerts.release(contract)
 
 
 # ─── Chia tiền khi hủy hoặc tranh chấp ────────────────────────────────────────
@@ -184,8 +185,12 @@ def settle(contract, refund_percent, *, refund_fee, refund_to='wallet', waive_co
         profile = TranslatorProfile.query.filter_by(user_id=contract.translator_id).first()
         if profile:
             profile.total_jobs = (profile.total_jobs or 0) + 1
-    return {'refund': refund_total, 'translator_net': translator_net,
-            'commission': commission, 'platform_fee': platform_fee}
+    result = {'refund': refund_total, 'translator_net': translator_net,
+              'commission': commission, 'platform_fee': platform_fee}
+    finance_alerts.settlement(contract, result, refund_percent=refund_percent, refund_fee=refund_fee,
+                              refund_to=refund_to, waive_commission=waive_commission,
+                              cancelled_by=cancelled_by, reason=reason, final_status=final_status)
+    return result
 
 
 def _cancel_schedule(contract):
@@ -231,6 +236,7 @@ def cancel_by_hirer(contract, user_id, *, now=None, refund_to='wallet', disaster
         contract.cancelled_by = 'hirer'
         contract.cancel_reason = 'Khách hủy trước khi thanh toán'
         _cancel_schedule(contract)
+        finance_alerts.cancel_unpaid(contract, 'hirer')
         _close_job(contract, reopen=True)
         return 'cancelled', {'refund': 0}
     if contract.status not in FUNDED_STATUSES:
@@ -306,9 +312,13 @@ def _record_violation(contract, points, reason, now):
         translator_id=contract.translator_id, contract_id=contract.id,
         points=points, reason=reason[:255], created_at=now))
     db.session.flush()
-    if violation_points(contract.translator_id, refunds.VIOLATION_LOCK_MONTHS, now) >= refunds.VIOLATION_LOCK_POINTS:
+    total = violation_points(contract.translator_id, refunds.VIOLATION_LOCK_MONTHS, now)
+    finance_alerts.violation(contract, points, reason, total)
+    if total >= refunds.VIOLATION_LOCK_POINTS:
         user = User.query.get(contract.translator_id)
         if user is not None:
+            if user.is_active:
+                finance_alerts.account_locked(contract, total)
             user.is_active = False   # khóa để sàn xem xét
 
 
@@ -334,6 +344,7 @@ def cancel_by_translator(contract, *, now=None, no_show=False, excused=False, re
         contract.cancelled_by = 'translator'
         contract.cancel_reason = 'Phiên dịch viên hủy trước khi khách thanh toán'
         _cancel_schedule(contract)
+        finance_alerts.cancel_unpaid(contract, 'translator')
     _close_job(contract, reopen=True)
 
     voucher = 0
@@ -346,6 +357,7 @@ def cancel_by_translator(contract, *, now=None, no_show=False, excused=False, re
                     db.session.add(PaymentTransaction(
                         contract_id=contract.id, user_id=contract.translator_id, payee_id=contract.hirer_id,
                         kind='voucher', amount=voucher, status='completed', payment_method='voucher'))
+                    finance_alerts.voucher(contract, voucher)
         elif _lead_days(contract, now) >= 7:
             if violation_points(contract.translator_id, refunds.FIRST_OFFENSE_MONTHS, now) > 0:
                 _record_violation(contract, 1, 'Hủy trước 7 ngày, đã có vi phạm trong 6 tháng', now)
